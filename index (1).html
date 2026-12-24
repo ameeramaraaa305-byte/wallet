@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>المحفظة الأميرية</title>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:30rem;margin:auto;padding:1rem}input,button{width:100%;box-sizing:border-box;padding:.7rem;margin-top:.5rem;font:inherit}</style>
+</head>
+<body>
+<h1>المحفظة الأميرية</h1><p>نقاط وهمية للمزح، ليست أموالاً حقيقية.</p><p id="msg"></p>
+<div id="login"><input id="email" type="email" placeholder="الإيميل"><input id="pass" type="password" placeholder="كلمة المرور"><button id="in">دخول</button></div>
+<div id="app" hidden>
+<h2 id="bal"></h2><input id="my" readonly dir="ltr" aria-label="رابطي">
+<input id="to" dir="ltr" placeholder="الصق رابط المستلم"><input id="amt" type="number" placeholder="المبلغ"><button id="send">تحويل (العمولة 1000)</button>
+<div id="adm" hidden><h2>لوحة الإشراف</h2>
+<input id="uid" dir="ltr" placeholder="UID الشخص"><input id="name" placeholder="اسمه"><button id="add">إنشاء محفظة</button>
+<input id="mint" type="number" placeholder="مبلغ الشحن للـ UID أعلاه"><button id="give">شحن</button></div>
+<button id="out">خروج</button>
+</div>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
+import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+import {getFirestore,doc,collection,onSnapshot,setDoc,updateDoc,increment,runTransaction} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+
+// ضع هنا إعدادات مشروعك و UID حسابك
+const config={apiKey:"AIzaSyDiNsiUYRdeIqmzIRS-LItvLloxfCV26eU",authDomain:"amiri-wallet.firebaseapp.com",projectId:"amiri-wallet",appId:"1:562212173254:web:b355ab13457fdfa4756ec7"};
+const ADMIN="SrubGS7oTrfar8HUuz9w9pHBIcf1";
+
+const app=initializeApp(config),auth=getAuth(app),db=getFirestore(app);
+const $=i=>document.getElementById(i),say=t=>$("msg").textContent=t;
+const wallet=id=>doc(db,"wallets",id),num=i=>Math.floor(+$(i).value);
+async function run(f,ok){if(!navigator.onLine)return say("لا يوجد إنترنت");try{await f();say(ok)}catch(e){say("لم تنجح العملية: "+e.code)}}
+let stop;
+onAuthStateChanged(auth,u=>{stop?.();$("login").hidden=!!u;$("app").hidden=!u;$("bal").textContent="";
+ if(!u)return;
+ $("adm").hidden=u.uid!==ADMIN;
+ $("my").value=location.origin+location.pathname+"#"+u.uid;
+ stop=onSnapshot(wallet(u.uid),s=>$("bal").textContent=s.exists()?s.data().name+": "+s.data().bal.toLocaleString("en")+" د.ع":"لا توجد محفظة بعد")});
+$("in").onclick=()=>run(()=>signInWithEmailAndPassword(auth,$("email").value,$("pass").value),"");
+$("out").onclick=()=>signOut(auth);
+$("add").onclick=()=>run(()=>setDoc(wallet($("uid").value.trim()),{name:$("name").value,bal:0,last:""}),"تم الإنشاء");
+$("give").onclick=()=>run(()=>updateDoc(wallet($("uid").value.trim()),{bal:increment(num("mint"))}),"تم الشحن");
+$("send").onclick=()=>run(async()=>{
+ const me=auth.currentUser.uid,to=$("to").value.trim().split("#").pop(),a=num("amt");
+ if(!to||to===me||!(a>0))throw{code:"تأكد من الرابط والمبلغ"};
+ if(me===ADMIN)return updateDoc(wallet(to),{bal:increment(a)});
+ const t=doc(collection(db,"tx"));
+ await runTransaction(db,async x=>{
+  x.set(t,{from:me,to,amt:a});
+  x.update(wallet(me),{bal:increment(-a-1000),last:t.id});
+  if(to===ADMIN)x.update(wallet(ADMIN),{bal:increment(a+1000),last:t.id});
+  else{x.update(wallet(to),{bal:increment(a),last:t.id});x.update(wallet(ADMIN),{bal:increment(1000),last:t.id})}
+ });
+},"تم التحويل");
+</script>
+</body>
+</html>
